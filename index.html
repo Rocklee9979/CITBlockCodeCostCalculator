@@ -109,19 +109,6 @@
 
     .choose-btn:hover { background: #e2e8f0; }
 
-    .move-btn {
-      background: var(--warn-bg);
-      color: var(--warn-text);
-      border: 1px solid #fcd34d;
-      border-radius: 7px;
-      padding: 0.4rem 0.8rem;
-      font-size: 0.84rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .move-btn:hover { background: #fef3c7; }
-
     .drop-card:hover, .drop-card.dragover {
       border-color: var(--accent);
       background: var(--accent-soft);
@@ -131,12 +118,6 @@
       border-style: solid;
       border-color: var(--success);
       background: #ffffff;
-    }
-
-    .drop-card.mismatch {
-      border-style: solid;
-      border-color: var(--warn);
-      background: var(--warn-bg);
     }
 
     .drop-title {
@@ -286,13 +267,18 @@
       min-height: 290px;
       background: #ffffff;
       color: var(--text);
-      border: none;
       padding: 1.15rem 1.25rem;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 0.9rem;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 0.95rem;
       line-height: 1.65;
-      resize: vertical;
       outline: none;
+      overflow-y: auto;
+      white-space: pre-wrap;
+    }
+
+    #output-box:empty::before {
+      content: attr(data-placeholder);
+      color: #94a3b8;
     }
 
     .table-wrap { overflow-x: auto; }
@@ -341,13 +327,13 @@
     <header>
       <div>
         <h1>CIT Block Schedule &amp; Fee Extractor</h1>
-        <p>Upload both CIT PDF reports (<strong>SWRS002</strong> &amp; <strong>SWRC031</strong>) into their matching boxes. Everything runs locally in your browser.</p>
+        <p>Upload or drop one or both CIT PDFs (<strong>SWRS002</strong> &amp; <strong>SWRC031</strong>) into either box—they will auto-sort automatically. Everything runs locally in your browser.</p>
       </div>
       <button type="button" class="btn" id="reset-btn">Reset</button>
     </header>
 
-    <input type="file" id="file-schedule" accept=".pdf,application/pdf" hidden />
-    <input type="file" id="file-fees" accept=".pdf,application/pdf" hidden />
+    <input type="file" id="file-schedule" accept=".pdf,application/pdf" multiple hidden />
+    <input type="file" id="file-fees" accept=".pdf,application/pdf" multiple hidden />
 
     <section class="upload-grid">
       <div class="drop-card" id="drop-schedule">
@@ -355,11 +341,11 @@
           <span>1. Block Schedules PDF (SWRS002)</span>
           <span class="badge" id="badge-schedule">Waiting</span>
         </div>
-        <div class="drop-sub">Drag &amp; drop PDF here, or click Choose PDF</div>
+        <div class="drop-sub">Drag &amp; drop one or both PDFs here (auto-detects)</div>
         <div class="drop-meta" id="meta-schedule">Extracts Block Code, Subjects, CRNs &amp; Campus.</div>
         <div class="drop-detect" id="detect-schedule"></div>
-        <div class="card-actions" id="actions-schedule">
-          <button type="button" class="choose-btn" id="btn-schedule">Choose PDF</button>
+        <div class="card-actions">
+          <button type="button" class="choose-btn" id="btn-schedule">Choose PDF(s)</button>
         </div>
       </div>
 
@@ -368,11 +354,11 @@
           <span>2. Subject Fees PDF (SWRC031)</span>
           <span class="badge" id="badge-fees">Waiting</span>
         </div>
-        <div class="drop-sub">Drag &amp; drop PDF here, or click Choose PDF</div>
+        <div class="drop-sub">Drag &amp; drop one or both PDFs here (auto-detects)</div>
         <div class="drop-meta" id="meta-fees">Extracts Course, Subject Titles &amp; Student Profile Prices.</div>
         <div class="drop-detect" id="detect-fees"></div>
-        <div class="card-actions" id="actions-fees">
-          <button type="button" class="choose-btn" id="btn-fees">Choose PDF</button>
+        <div class="card-actions">
+          <button type="button" class="choose-btn" id="btn-fees">Choose PDF(s)</button>
         </div>
       </div>
     </section>
@@ -401,7 +387,12 @@
         <span>Formatted Output (Editable &amp; Ready to Copy)</span>
         <span class="status-text" id="status-msg">Upload both PDFs to generate output.</span>
       </div>
-      <textarea id="output-box" placeholder="Your formatted Course / Subject/s / CRN/s / Block Code / Cost / Total cost / Campus output will appear here..."></textarea>
+      <div
+        id="output-box"
+        contenteditable="true"
+        spellcheck="false"
+        data-placeholder="Your formatted Course / Subject/s / CRN/s / Block Code / Cost / Total cost / Campus output will appear here..."
+      ></div>
     </section>
 
     <section class="panel" id="breakdown-panel" style="display:none;">
@@ -464,7 +455,6 @@
     let scheduleData = null;
     let feesData = null;
     let selectedProfile = 'S';
-    let pendingWrongFile = { schedule: null, fees: null };
 
     // DOM refs
     const dropSchedule = document.getElementById('drop-schedule');
@@ -479,8 +469,6 @@
     const metaFees = document.getElementById('meta-fees');
     const detectSchedule = document.getElementById('detect-schedule');
     const detectFees = document.getElementById('detect-fees');
-    const actionsSchedule = document.getElementById('actions-schedule');
-    const actionsFees = document.getElementById('actions-fees');
 
     const profilePills = document.getElementById('profile-pills');
     const generateBtn = document.getElementById('generate-btn');
@@ -497,7 +485,7 @@
       window.addEventListener(evtName, (e) => e.preventDefault(), false);
     });
 
-    function setupDropZone(card, input, button, slot) {
+    function setupDropZone(card, input, button) {
       card.addEventListener('click', () => input.click());
       button.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -533,22 +521,23 @@
         );
 
         if (files.length === 0) {
-          setStatus('Please drop a valid .pdf file.', true);
+          setStatus('Please drop valid .pdf file(s).', true);
           return;
         }
-        await handlePDFFile(files[0], slot);
+        await handleMultiplePDFs(files);
       });
 
       input.addEventListener('change', async (e) => {
-        if (e.target.files?.[0]) {
-          await handlePDFFile(e.target.files[0], slot);
+        const files = Array.from(e.target.files || []);
+        if (files.length > 0) {
+          await handleMultiplePDFs(files);
         }
         input.value = '';
       });
     }
 
-    setupDropZone(dropSchedule, fileSchedule, btnSchedule, 'schedule');
-    setupDropZone(dropFees, fileFees, btnFees, 'fees');
+    setupDropZone(dropSchedule, fileSchedule, btnSchedule);
+    setupDropZone(dropFees, fileFees, btnFees);
 
     profilePills.addEventListener('click', (e) => {
       const btn = e.target.closest('.pill');
@@ -563,22 +552,46 @@
       if (scheduleData && feesData) renderOutput();
     });
 
+    // Copies rich HTML (preserving yellow highlight) + plain text fallback
     copyBtn.addEventListener('click', async () => {
+      const plainText = outputBox.innerText.trim();
+      if (!plainText) return;
+
+      const htmlPayload = `<div style="font-family: Calibri, Arial, sans-serif; font-size: 11pt; color: #0f172a; line-height: 1.45;">${outputBox.innerHTML}</div>`;
+
       try {
-        await navigator.clipboard.writeText(outputBox.value);
-        copyBtn.textContent = 'Copied!';
-        setTimeout(() => (copyBtn.textContent = 'Copy Output'), 1600);
+        if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+          const item = new ClipboardItem({
+            'text/html': new Blob([htmlPayload], { type: 'text/html' }),
+            'text/plain': new Blob([plainText], { type: 'text/plain' })
+          });
+          await navigator.clipboard.write([item]);
+        } else {
+          throw new Error('ClipboardItem unavailable');
+        }
       } catch {
-        outputBox.select();
-        document.execCommand('copy');
+        // Rich selection fallback (also preserves highlight on file://)
+        try {
+          const range = document.createRange();
+          range.selectNodeContents(outputBox);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+          document.execCommand('copy');
+          sel.removeAllRanges();
+        } catch {
+          await navigator.clipboard.writeText(plainText);
+        }
       }
+
+      copyBtn.textContent = 'Copied!';
+      setTimeout(() => (copyBtn.textContent = 'Copy Output'), 1600);
     });
 
     resetBtn.addEventListener('click', () => {
       scheduleData = null;
       feesData = null;
-      pendingWrongFile = { schedule: null, fees: null };
-      outputBox.value = '';
+      outputBox.innerHTML = '';
       breakdownPanel.style.display = 'none';
       breakdownBody.innerHTML = '';
       generateBtn.disabled = true;
@@ -594,17 +607,14 @@
       const badge = isSched ? badgeSchedule : badgeFees;
       const meta = isSched ? metaSchedule : metaFees;
       const detect = isSched ? detectSchedule : detectFees;
-      const actions = isSched ? actionsSchedule : actionsFees;
 
-      card.classList.remove('loaded', 'mismatch');
+      card.classList.remove('loaded');
       badge.className = 'badge';
       badge.textContent = 'Waiting';
       meta.textContent = isSched
         ? 'Extracts Block Code, Subjects, CRNs & Campus.'
         : 'Extracts Course, Subject Titles & Student Profile Prices.';
       detect.textContent = '';
-      const oldMove = actions.querySelector('.move-btn');
-      if (oldMove) oldMove.remove();
     }
 
     function setStatus(msg, isError = false) {
@@ -668,7 +678,6 @@
       return null;
     }
 
-    // Splits items that may contain multiple "$XX.XX" tokens into individual dollar tokens with estimated X/right
     function extractDollarTokens(items) {
       const tokens = [];
       const dollarRegex = /\$[\d,]+(?:\.\d{2})?/g;
@@ -713,106 +722,52 @@
     function loadIntoSlot(slot, file, pages, headerSnippet) {
       if (slot === 'schedule') {
         scheduleData = parseSchedulePDF(pages);
-        pendingWrongFile.schedule = null;
-        dropSchedule.classList.remove('mismatch');
         dropSchedule.classList.add('loaded');
         badgeSchedule.className = scheduleData.courses.length ? 'badge ok' : 'badge warn';
         badgeSchedule.textContent = scheduleData.courses.length ? 'Loaded' : '0 Rows';
         metaSchedule.textContent = `${file.name} — Block: ${scheduleData.blockCode || 'N/A'}, ${scheduleData.courses.length} subject(s), Campus: ${scheduleData.campus}`;
         detectSchedule.textContent = `Detected: ${headerSnippet.slice(0, 120)}`;
-        const oldMove = actionsSchedule.querySelector('.move-btn');
-        if (oldMove) oldMove.remove();
       } else {
         feesData = parseFeesPDF(pages);
-        pendingWrongFile.fees = null;
-        dropFees.classList.remove('mismatch');
         dropFees.classList.add('loaded');
         badgeFees.className = feesData.subjects.length ? 'badge ok' : 'badge warn';
         badgeFees.textContent = feesData.subjects.length ? 'Loaded' : '0 Rows';
         metaFees.textContent = `${file.name} — ${feesData.subjects.length} subject(s) loaded`;
         detectFees.textContent = `Detected: ${headerSnippet.slice(0, 120)}`;
-        const oldMove = actionsFees.querySelector('.move-btn');
-        if (oldMove) oldMove.remove();
       }
     }
 
-    function showWrongBoxWarning(slot, detectedType, file, pages, headerSnippet) {
-      const isSchedSlot = slot === 'schedule';
-      const card = isSchedSlot ? dropSchedule : dropFees;
-      const badge = isSchedSlot ? badgeSchedule : badgeFees;
-      const meta = isSchedSlot ? metaSchedule : metaFees;
-      const detect = isSchedSlot ? detectSchedule : detectFees;
-      const actions = isSchedSlot ? actionsSchedule : actionsFees;
-      const targetSlot = detectedType;
+    async function handleMultiplePDFs(files) {
+      const errors = [];
 
-      if (isSchedSlot) scheduleData = null;
-      else feesData = null;
+      for (const file of files) {
+        try {
+          setStatus(`Reading "${file.name}"...`);
+          const pages = await readPDFPages(file);
+          const { type, headerSnippet } = detectReportType(pages);
 
-      card.classList.remove('loaded');
-      card.classList.add('mismatch');
-      badge.className = 'badge warn';
-      badge.textContent = 'Wrong Box';
-
-      const detectedLabel = detectedType === 'fees'
-        ? 'Subject Fees PDF (SWRC031)'
-        : detectedType === 'schedule'
-          ? 'Block Schedules PDF (SWRS002)'
-          : 'Unrecognized PDF';
-
-      meta.textContent = `"${file.name}" looks like ${detectedLabel}.`;
-      detect.textContent = `Read from Page 1: ${headerSnippet.slice(0, 130) || '(no text found)'}`;
-
-      const oldMove = actions.querySelector('.move-btn');
-      if (oldMove) oldMove.remove();
-
-      if (detectedType === 'schedule' || detectedType === 'fees') {
-        pendingWrongFile[slot] = { file, pages, headerSnippet, targetSlot };
-        const moveBtn = document.createElement('button');
-        moveBtn.type = 'button';
-        moveBtn.className = 'move-btn';
-        moveBtn.textContent = targetSlot === 'fees' ? 'Move to Box 2 (Fees)' : 'Move to Box 1 (Schedule)';
-        moveBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const saved = pendingWrongFile[slot];
-          if (!saved) return;
-          resetBoxUI(slot);
-          loadIntoSlot(saved.targetSlot, saved.file, saved.pages, saved.headerSnippet);
-          updateAfterLoad();
-        });
-        actions.appendChild(moveBtn);
+          if (type === 'schedule' || type === 'fees') {
+            loadIntoSlot(type, file, pages, headerSnippet);
+          } else {
+            errors.push(`Could not recognize "${file.name}" (Page 1: ${headerSnippet.slice(0, 80) || 'no text'})`);
+          }
+        } catch (err) {
+          console.error(err);
+          errors.push(`Error reading "${file.name}": ${err.message}`);
+        }
       }
 
-      setStatus(`"${file.name}" was placed in the wrong box (${detectedLabel}).`, true);
-    }
-
-    function updateAfterLoad() {
-      if (scheduleData && feesData) {
+      if (errors.length > 0) {
+        setStatus(errors.join(' | '), true);
+      } else if (scheduleData && feesData) {
         generateBtn.disabled = false;
         copyBtn.disabled = false;
         renderOutput();
       } else {
         generateBtn.disabled = true;
         copyBtn.disabled = true;
-        const remaining = scheduleData ? 'Subject Fees PDF (SWRC031) in Box 2' : 'Block Schedules PDF (SWRS002) in Box 1';
-        setStatus(`Loaded! Now upload the ${remaining}.`);
-      }
-    }
-
-    async function handlePDFFile(file, slot) {
-      try {
-        setStatus(`Reading "${file.name}"...`);
-        const pages = await readPDFPages(file);
-        const { type, headerSnippet } = detectReportType(pages);
-
-        if (type === slot) {
-          loadIntoSlot(slot, file, pages, headerSnippet);
-          updateAfterLoad();
-        } else {
-          showWrongBoxWarning(slot, type, file, pages, headerSnippet);
-        }
-      } catch (err) {
-        console.error(err);
-        setStatus(`Error reading "${file.name}": ${err.message}`, true);
+        const remaining = scheduleData ? 'Subject Fees PDF (SWRC031)' : 'Block Schedules PDF (SWRS002)';
+        setStatus(`Loaded! Now upload the ${remaining} into either box.`);
       }
     }
 
@@ -878,7 +833,6 @@
           }
           if (/Totals:/i.test(fullLineText)) continue;
 
-          // Extract Campus from CAMP column (or via date-range regex fallback)
           let campVal = '';
           if (campLeft !== null && campRight !== null) {
             campVal = line.items
@@ -1123,18 +1077,20 @@
         });
       }
 
-      const lines = [
-        `Course: ${feesData.program || 'N/A'}`,
-        `Subject/s:`,
-        ...matchedRows.map((r) => `- ${r.title}`),
-        `CRN/s: ${matchedRows.map((r) => r.crn).join(', ')}`,
-        `Block Code: ${scheduleData.blockCode || 'N/A'}`,
-        `Cost for each CRN: ${matchedRows.map((r) => formatItemPrice(r.price)).join(', ')}`,
-        `Total cost: ${formatTotalPrice(totalCost)}`,
-        `Campus: ${scheduleData.campus}`
+      const htmlLines = [
+        `<div><span style="background-color: #fde047; color: #713f12; font-weight: 600; padding: 1px 5px; border-radius: 3px;">!!!Please double check the Subjects, Costs, Location listed here before sending!!!</span></div>`,
+        `<div><br></div>`,
+        `<div>Course: ${escapeHtml(feesData.program || 'N/A')}</div>`,
+        `<div>Subject/s:</div>`,
+        ...matchedRows.map((r) => `<div>- ${escapeHtml(r.title)}</div>`),
+        `<div>CRN/s: ${escapeHtml(matchedRows.map((r) => r.crn).join(', '))}</div>`,
+        `<div>Block Code: ${escapeHtml(scheduleData.blockCode || 'N/A')}</div>`,
+        `<div>Cost for each CRN: ${escapeHtml(matchedRows.map((r) => formatItemPrice(r.price)).join(', '))}</div>`,
+        `<div>Total cost: ${escapeHtml(formatTotalPrice(totalCost))}</div>`,
+        `<div>Campus: ${escapeHtml(scheduleData.campus)}</div>`
       ];
 
-      outputBox.value = lines.join('\n');
+      outputBox.innerHTML = htmlLines.join('');
 
       thPrice.textContent = `Cost (${selectedProfile})`;
       breakdownBody.innerHTML = matchedRows
