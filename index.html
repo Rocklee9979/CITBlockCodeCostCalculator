@@ -1,0 +1,1171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CIT Block Schedule &amp; Fee Extractor</title>
+
+  <!-- Mozilla PDF.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #cbd5e1;
+      --border-light: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --success: #059669;
+      --success-bg: #ecfdf5;
+      --warn: #d97706;
+      --warn-bg: #fffbeb;
+      --warn-text: #92400e;
+      --danger: #dc2626;
+      --danger-bg: #fef2f2;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+      padding: 1.5rem;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    header h1 { font-size: 1.4rem; font-weight: 700; color: var(--text); }
+    header p { color: var(--muted); font-size: 0.9rem; margin-top: 0.2rem; }
+
+    .upload-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+
+    .drop-card {
+      background: var(--surface);
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      cursor: pointer;
+      transition: border-color 0.18s ease, background 0.18s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    }
+
+    .drop-card * {
+      pointer-events: none;
+    }
+
+    .drop-card .card-actions,
+    .drop-card .card-actions * {
+      pointer-events: auto;
+    }
+
+    .card-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 0.35rem;
+    }
+
+    .choose-btn {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 0.4rem 0.8rem;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .choose-btn:hover { background: #e2e8f0; }
+
+    .move-btn {
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      border: 1px solid #fcd34d;
+      border-radius: 7px;
+      padding: 0.4rem 0.8rem;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .move-btn:hover { background: #fef3c7; }
+
+    .drop-card:hover, .drop-card.dragover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .drop-card.loaded {
+      border-style: solid;
+      border-color: var(--success);
+      background: #ffffff;
+    }
+
+    .drop-card.mismatch {
+      border-style: solid;
+      border-color: var(--warn);
+      background: var(--warn-bg);
+    }
+
+    .drop-title {
+      font-weight: 600;
+      font-size: 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .badge {
+      font-size: 0.75rem;
+      padding: 0.18rem 0.6rem;
+      border-radius: 999px;
+      background: #e2e8f0;
+      color: var(--muted);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .badge.ok {
+      background: var(--success-bg);
+      color: var(--success);
+      border: 1px solid #a7f3d0;
+    }
+
+    .badge.warn {
+      background: #fef3c7;
+      color: var(--warn-text);
+      border: 1px solid #fcd34d;
+    }
+
+    .drop-sub { font-size: 0.85rem; color: var(--muted); }
+    .drop-meta { font-size: 0.83rem; color: var(--text); font-weight: 500; word-break: break-word; }
+    .drop-detect { font-size: 0.78rem; color: var(--muted); word-break: break-word; }
+
+    .controls-bar {
+      background: var(--surface);
+      border: 1px solid var(--border-light);
+      border-radius: 12px;
+      padding: 1rem 1.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    }
+
+    .profile-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.45rem;
+    }
+
+    .profile-label {
+      font-size: 0.88rem;
+      color: var(--muted);
+      font-weight: 600;
+      margin-right: 0.25rem;
+    }
+
+    .pill {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.42rem 0.78rem;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .pill:hover { background: #e2e8f0; }
+    .pill.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .actions {
+      display: flex;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+    }
+
+    button.btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.5rem 0.95rem;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    button.btn:hover:not(:disabled) { background: #f1f5f9; }
+    button.btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    button.btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border-light);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    }
+
+    .panel-header {
+      padding: 0.85rem 1.25rem;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border-light);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+
+    .status-text {
+      font-size: 0.85rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .status-text.error {
+      color: var(--danger);
+      background: var(--danger-bg);
+      padding: 0.2rem 0.55rem;
+      border-radius: 6px;
+    }
+
+    #output-box {
+      width: 100%;
+      min-height: 290px;
+      background: #ffffff;
+      color: var(--text);
+      border: none;
+      padding: 1.15rem 1.25rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.9rem;
+      line-height: 1.65;
+      resize: vertical;
+      outline: none;
+    }
+
+    .table-wrap { overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.87rem;
+    }
+
+    th, td {
+      padding: 0.65rem 0.9rem;
+      border-bottom: 1px solid var(--border-light);
+      text-align: left;
+    }
+
+    th {
+      background: var(--surface-2);
+      color: var(--muted);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    tbody tr:hover { background: #f8fafc; }
+    td.num, th.num { text-align: right; }
+    tr:last-child td { border-bottom: none; }
+
+    .unmatched-tag {
+      display: inline-block;
+      font-size: 0.72rem;
+      padding: 0.12rem 0.45rem;
+      border-radius: 4px;
+      background: #fef3c7;
+      color: var(--warn-text);
+      font-weight: 600;
+      margin-left: 0.35rem;
+    }
+
+    @media (max-width: 780px) {
+      .upload-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>CIT Block Schedule &amp; Fee Extractor</h1>
+        <p>Upload both CIT PDF reports (<strong>SWRS002</strong> &amp; <strong>SWRC031</strong>) into their matching boxes. Everything runs locally in your browser.</p>
+      </div>
+      <button type="button" class="btn" id="reset-btn">Reset</button>
+    </header>
+
+    <input type="file" id="file-schedule" accept=".pdf,application/pdf" hidden />
+    <input type="file" id="file-fees" accept=".pdf,application/pdf" hidden />
+
+    <section class="upload-grid">
+      <div class="drop-card" id="drop-schedule">
+        <div class="drop-title">
+          <span>1. Block Schedules PDF (SWRS002)</span>
+          <span class="badge" id="badge-schedule">Waiting</span>
+        </div>
+        <div class="drop-sub">Drag &amp; drop PDF here, or click Choose PDF</div>
+        <div class="drop-meta" id="meta-schedule">Extracts Block Code, Subjects, CRNs &amp; Campus.</div>
+        <div class="drop-detect" id="detect-schedule"></div>
+        <div class="card-actions" id="actions-schedule">
+          <button type="button" class="choose-btn" id="btn-schedule">Choose PDF</button>
+        </div>
+      </div>
+
+      <div class="drop-card" id="drop-fees">
+        <div class="drop-title">
+          <span>2. Subject Fees PDF (SWRC031)</span>
+          <span class="badge" id="badge-fees">Waiting</span>
+        </div>
+        <div class="drop-sub">Drag &amp; drop PDF here, or click Choose PDF</div>
+        <div class="drop-meta" id="meta-fees">Extracts Course, Subject Titles &amp; Student Profile Prices.</div>
+        <div class="drop-detect" id="detect-fees"></div>
+        <div class="card-actions" id="actions-fees">
+          <button type="button" class="choose-btn" id="btn-fees">Choose PDF</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="controls-bar">
+      <div class="profile-group" id="profile-pills">
+        <span class="profile-label">Student Type:</span>
+        <button type="button" class="pill active" data-profile="S">S</button>
+        <button type="button" class="pill" data-profile="ASBA">ASBA</button>
+        <button type="button" class="pill" data-profile="APPRENTICE">APPRENTICE</button>
+        <button type="button" class="pill" data-profile="COMM T">COMM T</button>
+        <button type="button" class="pill" data-profile="MATL I/E">MATL I/E</button>
+        <button type="button" class="pill" data-profile="COMM C">COMM C</button>
+        <button type="button" class="pill" data-profile="COMM R">COMM R</button>
+        <button type="button" class="pill" data-profile="HIGHER ED.">HIGHER ED.</button>
+      </div>
+
+      <div class="actions">
+        <button type="button" class="btn" id="generate-btn" disabled>Generate Output</button>
+        <button type="button" class="btn primary" id="copy-btn" disabled>Copy Output</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <span>Formatted Output (Editable &amp; Ready to Copy)</span>
+        <span class="status-text" id="status-msg">Upload both PDFs to generate output.</span>
+      </div>
+      <textarea id="output-box" placeholder="Your formatted Course / Subject/s / CRN/s / Block Code / Cost / Total cost / Campus output will appear here..."></textarea>
+    </section>
+
+    <section class="panel" id="breakdown-panel" style="display:none;">
+      <div class="panel-header">
+        <span>Matched Breakdown Table</span>
+        <span class="status-text" id="breakdown-summary"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Subject</th>
+              <th>CRN</th>
+              <th>Sect</th>
+              <th>ST</th>
+              <th>Nat/State ID</th>
+              <th>Title</th>
+              <th class="num" id="th-price">Cost (S)</th>
+            </tr>
+          </thead>
+          <tbody id="breakdown-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const pdfjsLib = window.pdfjsLib || window['pdfjs-dist/build/pdf'];
+    if (pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc =
+        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    const CAMPUS_MAP = {
+      B: 'CIT Bruce',
+      F: 'CIT Fyshwick',
+      O: 'Off Campus',
+      R: 'CIT Reid',
+      S: 'CIT Southside',
+      T: 'CIT Tuggeranong',
+      W: 'CIT Weston',
+      Z: 'Unspecified',
+      D: 'AIE Adelaide',
+      E: 'AIE Melbourne',
+      H: 'AIE Sydney',
+      X: 'AIE Canberra'
+    };
+
+    const PROFILE_KEYS = [
+      'ASBA',
+      'APPRENTICE',
+      'S',
+      'COMM T',
+      'MATL I/E',
+      'COMM C',
+      'COMM R',
+      'HIGHER ED.'
+    ];
+
+    let scheduleData = null;
+    let feesData = null;
+    let selectedProfile = 'S';
+    let pendingWrongFile = { schedule: null, fees: null };
+
+    // DOM refs
+    const dropSchedule = document.getElementById('drop-schedule');
+    const dropFees = document.getElementById('drop-fees');
+    const fileSchedule = document.getElementById('file-schedule');
+    const fileFees = document.getElementById('file-fees');
+    const btnSchedule = document.getElementById('btn-schedule');
+    const btnFees = document.getElementById('btn-fees');
+    const badgeSchedule = document.getElementById('badge-schedule');
+    const badgeFees = document.getElementById('badge-fees');
+    const metaSchedule = document.getElementById('meta-schedule');
+    const metaFees = document.getElementById('meta-fees');
+    const detectSchedule = document.getElementById('detect-schedule');
+    const detectFees = document.getElementById('detect-fees');
+    const actionsSchedule = document.getElementById('actions-schedule');
+    const actionsFees = document.getElementById('actions-fees');
+
+    const profilePills = document.getElementById('profile-pills');
+    const generateBtn = document.getElementById('generate-btn');
+    const copyBtn = document.getElementById('copy-btn');
+    const resetBtn = document.getElementById('reset-btn');
+    const statusMsg = document.getElementById('status-msg');
+    const outputBox = document.getElementById('output-box');
+    const breakdownPanel = document.getElementById('breakdown-panel');
+    const breakdownBody = document.getElementById('breakdown-body');
+    const breakdownSummary = document.getElementById('breakdown-summary');
+    const thPrice = document.getElementById('th-price');
+
+    ['dragenter', 'dragover', 'drop'].forEach((evtName) => {
+      window.addEventListener(evtName, (e) => e.preventDefault(), false);
+    });
+
+    function setupDropZone(card, input, button, slot) {
+      card.addEventListener('click', () => input.click());
+      button.addEventListener('click', (e) => {
+        e.stopPropagation();
+        input.click();
+      });
+
+      card.addEventListener('dragenter', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        card.classList.add('dragover');
+      });
+
+      card.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        card.classList.add('dragover');
+      });
+
+      card.addEventListener('dragleave', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        card.classList.remove('dragover');
+      });
+
+      card.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        card.classList.remove('dragover');
+
+        const files = Array.from(e.dataTransfer?.files || []).filter(
+          (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+        );
+
+        if (files.length === 0) {
+          setStatus('Please drop a valid .pdf file.', true);
+          return;
+        }
+        await handlePDFFile(files[0], slot);
+      });
+
+      input.addEventListener('change', async (e) => {
+        if (e.target.files?.[0]) {
+          await handlePDFFile(e.target.files[0], slot);
+        }
+        input.value = '';
+      });
+    }
+
+    setupDropZone(dropSchedule, fileSchedule, btnSchedule, 'schedule');
+    setupDropZone(dropFees, fileFees, btnFees, 'fees');
+
+    profilePills.addEventListener('click', (e) => {
+      const btn = e.target.closest('.pill');
+      if (!btn) return;
+      document.querySelectorAll('.pill').forEach((p) => p.classList.remove('active'));
+      btn.classList.add('active');
+      selectedProfile = btn.dataset.profile;
+      if (scheduleData && feesData) renderOutput();
+    });
+
+    generateBtn.addEventListener('click', () => {
+      if (scheduleData && feesData) renderOutput();
+    });
+
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(outputBox.value);
+        copyBtn.textContent = 'Copied!';
+        setTimeout(() => (copyBtn.textContent = 'Copy Output'), 1600);
+      } catch {
+        outputBox.select();
+        document.execCommand('copy');
+      }
+    });
+
+    resetBtn.addEventListener('click', () => {
+      scheduleData = null;
+      feesData = null;
+      pendingWrongFile = { schedule: null, fees: null };
+      outputBox.value = '';
+      breakdownPanel.style.display = 'none';
+      breakdownBody.innerHTML = '';
+      generateBtn.disabled = true;
+      copyBtn.disabled = true;
+      resetBoxUI('schedule');
+      resetBoxUI('fees');
+      setStatus('Upload both PDFs to generate output.');
+    });
+
+    function resetBoxUI(slot) {
+      const isSched = slot === 'schedule';
+      const card = isSched ? dropSchedule : dropFees;
+      const badge = isSched ? badgeSchedule : badgeFees;
+      const meta = isSched ? metaSchedule : metaFees;
+      const detect = isSched ? detectSchedule : detectFees;
+      const actions = isSched ? actionsSchedule : actionsFees;
+
+      card.classList.remove('loaded', 'mismatch');
+      badge.className = 'badge';
+      badge.textContent = 'Waiting';
+      meta.textContent = isSched
+        ? 'Extracts Block Code, Subjects, CRNs & Campus.'
+        : 'Extracts Course, Subject Titles & Student Profile Prices.';
+      detect.textContent = '';
+      const oldMove = actions.querySelector('.move-btn');
+      if (oldMove) oldMove.remove();
+    }
+
+    function setStatus(msg, isError = false) {
+      statusMsg.textContent = msg;
+      statusMsg.className = isError ? 'status-text error' : 'status-text';
+    }
+
+    async function readPDFPages(file) {
+      if (!pdfjsLib) {
+        throw new Error('PDF.js library failed to load. Please check your internet connection.');
+      }
+      const buffer = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+      const pages = [];
+
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const content = await page.getTextContent();
+        const items = content.items
+          .map((it) => ({
+            str: it.str.replace(/\u00a0/g, ' ').trim(),
+            x: it.transform[4],
+            y: it.transform[5],
+            width: it.width || 0,
+            right: it.transform[4] + (it.width || 0)
+          }))
+          .filter((it) => it.str.length > 0);
+
+        pages.push(items);
+      }
+      return pages;
+    }
+
+    function groupIntoLines(items, yTolerance = 4.5) {
+      const sorted = [...items].sort((a, b) => b.y - a.y || a.x - b.x);
+      const lines = [];
+      for (const item of sorted) {
+        let line = lines.find((l) => Math.abs(l.y - item.y) <= yTolerance);
+        if (!line) {
+          line = { y: item.y, items: [] };
+          lines.push(line);
+        }
+        line.items.push(item);
+      }
+      lines.forEach((l) => l.items.sort((a, b) => a.x - b.x));
+      return lines;
+    }
+
+    function findWordSpan(items, regex) {
+      for (const item of items) {
+        const match = item.str.match(regex);
+        if (match) {
+          const totalLen = Math.max(item.str.length, 1);
+          const startRatio = match.index / totalLen;
+          const endRatio = (match.index + match[0].length) / totalLen;
+          const x = item.x + startRatio * item.width;
+          const right = item.x + endRatio * item.width;
+          return { x, right, center: (x + right) / 2, width: right - x };
+        }
+      }
+      return null;
+    }
+
+    // Splits items that may contain multiple "$XX.XX" tokens into individual dollar tokens with estimated X/right
+    function extractDollarTokens(items) {
+      const tokens = [];
+      const dollarRegex = /\$[\d,]+(?:\.\d{2})?/g;
+      for (const item of items) {
+        let match;
+        while ((match = dollarRegex.exec(item.str)) !== null) {
+          const totalLen = Math.max(item.str.length, 1);
+          const x = item.x + (match.index / totalLen) * item.width;
+          const right = item.x + ((match.index + match[0].length) / totalLen) * item.width;
+          tokens.push({ str: match[0], x, right });
+        }
+      }
+      return tokens.sort((a, b) => a.x - b.x);
+    }
+
+    function detectReportType(pages) {
+      const page1Items = pages[0] || [];
+      const page1Lines = groupIntoLines(page1Items);
+      const headerSnippet = page1Lines
+        .slice(0, 5)
+        .map((l) => l.items.map((i) => i.str).join(' '))
+        .join(' | ');
+
+      const fullText = pages.flat().map((i) => i.str).join(' ');
+
+      const hasScheduleCode = /\bSWRS\s*002\b/i.test(fullText) || /Block\s*Schedules\s*and\s*Enrolments/i.test(fullText);
+      const hasScheduleCols = /\bCRSE#/i.test(fullText) && /\bCRN\b/i.test(fullText) && /\bSECT\b/i.test(fullText);
+
+      const hasFeesCode = /\bSWRC\s*031\b/i.test(fullText) || /Subject\s*Fees\s*by\s*Program/i.test(fullText);
+      const hasFeesCols = /\bSUBJ#/i.test(fullText) && /\bASBA\b/i.test(fullText) && /\bAPPRENTICE\b/i.test(fullText);
+
+      let type = 'unknown';
+      if ((hasScheduleCode || hasScheduleCols) && !(hasFeesCode || hasFeesCols)) {
+        type = 'schedule';
+      } else if ((hasFeesCode || hasFeesCols) && !(hasScheduleCode || hasScheduleCols)) {
+        type = 'fees';
+      }
+
+      return { type, headerSnippet };
+    }
+
+    function loadIntoSlot(slot, file, pages, headerSnippet) {
+      if (slot === 'schedule') {
+        scheduleData = parseSchedulePDF(pages);
+        pendingWrongFile.schedule = null;
+        dropSchedule.classList.remove('mismatch');
+        dropSchedule.classList.add('loaded');
+        badgeSchedule.className = scheduleData.courses.length ? 'badge ok' : 'badge warn';
+        badgeSchedule.textContent = scheduleData.courses.length ? 'Loaded' : '0 Rows';
+        metaSchedule.textContent = `${file.name} — Block: ${scheduleData.blockCode || 'N/A'}, ${scheduleData.courses.length} subject(s), Campus: ${scheduleData.campus}`;
+        detectSchedule.textContent = `Detected: ${headerSnippet.slice(0, 120)}`;
+        const oldMove = actionsSchedule.querySelector('.move-btn');
+        if (oldMove) oldMove.remove();
+      } else {
+        feesData = parseFeesPDF(pages);
+        pendingWrongFile.fees = null;
+        dropFees.classList.remove('mismatch');
+        dropFees.classList.add('loaded');
+        badgeFees.className = feesData.subjects.length ? 'badge ok' : 'badge warn';
+        badgeFees.textContent = feesData.subjects.length ? 'Loaded' : '0 Rows';
+        metaFees.textContent = `${file.name} — ${feesData.subjects.length} subject(s) loaded`;
+        detectFees.textContent = `Detected: ${headerSnippet.slice(0, 120)}`;
+        const oldMove = actionsFees.querySelector('.move-btn');
+        if (oldMove) oldMove.remove();
+      }
+    }
+
+    function showWrongBoxWarning(slot, detectedType, file, pages, headerSnippet) {
+      const isSchedSlot = slot === 'schedule';
+      const card = isSchedSlot ? dropSchedule : dropFees;
+      const badge = isSchedSlot ? badgeSchedule : badgeFees;
+      const meta = isSchedSlot ? metaSchedule : metaFees;
+      const detect = isSchedSlot ? detectSchedule : detectFees;
+      const actions = isSchedSlot ? actionsSchedule : actionsFees;
+      const targetSlot = detectedType;
+
+      if (isSchedSlot) scheduleData = null;
+      else feesData = null;
+
+      card.classList.remove('loaded');
+      card.classList.add('mismatch');
+      badge.className = 'badge warn';
+      badge.textContent = 'Wrong Box';
+
+      const detectedLabel = detectedType === 'fees'
+        ? 'Subject Fees PDF (SWRC031)'
+        : detectedType === 'schedule'
+          ? 'Block Schedules PDF (SWRS002)'
+          : 'Unrecognized PDF';
+
+      meta.textContent = `"${file.name}" looks like ${detectedLabel}.`;
+      detect.textContent = `Read from Page 1: ${headerSnippet.slice(0, 130) || '(no text found)'}`;
+
+      const oldMove = actions.querySelector('.move-btn');
+      if (oldMove) oldMove.remove();
+
+      if (detectedType === 'schedule' || detectedType === 'fees') {
+        pendingWrongFile[slot] = { file, pages, headerSnippet, targetSlot };
+        const moveBtn = document.createElement('button');
+        moveBtn.type = 'button';
+        moveBtn.className = 'move-btn';
+        moveBtn.textContent = targetSlot === 'fees' ? 'Move to Box 2 (Fees)' : 'Move to Box 1 (Schedule)';
+        moveBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const saved = pendingWrongFile[slot];
+          if (!saved) return;
+          resetBoxUI(slot);
+          loadIntoSlot(saved.targetSlot, saved.file, saved.pages, saved.headerSnippet);
+          updateAfterLoad();
+        });
+        actions.appendChild(moveBtn);
+      }
+
+      setStatus(`"${file.name}" was placed in the wrong box (${detectedLabel}).`, true);
+    }
+
+    function updateAfterLoad() {
+      if (scheduleData && feesData) {
+        generateBtn.disabled = false;
+        copyBtn.disabled = false;
+        renderOutput();
+      } else {
+        generateBtn.disabled = true;
+        copyBtn.disabled = true;
+        const remaining = scheduleData ? 'Subject Fees PDF (SWRC031) in Box 2' : 'Block Schedules PDF (SWRS002) in Box 1';
+        setStatus(`Loaded! Now upload the ${remaining}.`);
+      }
+    }
+
+    async function handlePDFFile(file, slot) {
+      try {
+        setStatus(`Reading "${file.name}"...`);
+        const pages = await readPDFPages(file);
+        const { type, headerSnippet } = detectReportType(pages);
+
+        if (type === slot) {
+          loadIntoSlot(slot, file, pages, headerSnippet);
+          updateAfterLoad();
+        } else {
+          showWrongBoxWarning(slot, type, file, pages, headerSnippet);
+        }
+      } catch (err) {
+        console.error(err);
+        setStatus(`Error reading "${file.name}": ${err.message}`, true);
+      }
+    }
+
+    // ---------------------------------------------------------
+    // PARSER 1: SWRS002 (Block Schedules & Enrolments)
+    // ---------------------------------------------------------
+    function parseSchedulePDF(pages) {
+      let blockCode = '';
+      const courses = [];
+      const seenCRNs = new Set();
+      const campuses = new Set();
+
+      for (const pageItems of pages) {
+        const lines = groupIntoLines(pageItems);
+
+        if (!blockCode) {
+          for (const line of lines) {
+            const text = line.items.map((i) => i.str).join(' ');
+            const headerMatch = text.match(/\bin\s*\(([A-Za-z0-9_-]+)\)/i);
+            const totalMatch = text.match(/\(([A-Za-z0-9_-]+)\)\s*Totals:/i);
+            if (headerMatch) { blockCode = headerMatch[1].trim(); break; }
+            if (totalMatch) { blockCode = totalMatch[1].trim(); break; }
+          }
+        }
+
+        const headerIdx = lines.findIndex((l) => {
+          const t = l.items.map((i) => i.str).join(' ');
+          return /\bSUBJ\b/i.test(t) && /\bCRSE#/i.test(t) && /\bCRN\b/i.test(t);
+        });
+        if (headerIdx === -1) continue;
+
+        const headerItems = lines[headerIdx].items;
+        const colDays = findWordSpan(headerItems, /\bDAYS\b/);
+        const colDates = findWordSpan(headerItems, /\bDATES\b/);
+        const colCamp = findWordSpan(headerItems, /\bCAMP\b/);
+        const colRoom = findWordSpan(headerItems, /\bROOM\b/);
+        const colSt = findWordSpan(headerItems, /\bST\b/);
+
+        let daysX = colDays ? colDays.x : null;
+        if (daysX === null) {
+          for (let j = headerIdx + 1; j < lines.length; j++) {
+            const timesItem = lines[j].items.find((it) => /(\d{4}\s*-\s*\d{4}|TBA\s*-\s*TBA)/.test(it.str));
+            if (timesItem) {
+              daysX = timesItem.x - 45;
+              break;
+            }
+          }
+        }
+        if (daysX === null) daysX = 400;
+
+        const campLeft = colCamp && colDates ? (colDates.right + colCamp.x) / 2 : (colCamp ? colCamp.x - 15 : null);
+        const campRight = colCamp && colRoom ? (colCamp.right + colRoom.x) / 2 : (colCamp ? colCamp.right + 15 : null);
+
+        let detectedTitleLeft = colSt ? colSt.right + 6 : 120;
+        let lastCourse = null;
+
+        for (let i = headerIdx + 1; i < lines.length; i++) {
+          const line = lines[i];
+          const fullLineText = line.items.map((it) => it.str).join(' ');
+
+          if (/^DAYS:\s*M=Monday/i.test(fullLineText) || /^CAMPUS:\s*B=Bruce/i.test(fullLineText)) {
+            break;
+          }
+          if (/Totals:/i.test(fullLineText)) continue;
+
+          // Extract Campus from CAMP column (or via date-range regex fallback)
+          let campVal = '';
+          if (campLeft !== null && campRight !== null) {
+            campVal = line.items
+              .filter((it) => {
+                const c = it.x + it.width / 2;
+                return c >= campLeft && c <= campRight;
+              })
+              .map((it) => it.str)
+              .join(' ')
+              .trim();
+          }
+          if (!campVal) {
+            const campMatch = fullLineText.match(/\d{2}-[A-Z]{3}-\d{4}\s*-\s*\d{2}-[A-Z]{3}-\d{4}\s+([A-Z]{1,3})\b/);
+            if (campMatch) campVal = campMatch[1];
+          }
+          if (campVal && campVal !== 'TBA' && /^[A-Z]{1,3}$/.test(campVal)) {
+            campuses.add(campVal);
+          }
+
+          const leftItems = line.items.filter((it) => it.x < daysX - 6);
+          const leftText = leftItems.map((it) => it.str).join(' ').replace(/\s+/g, ' ').trim();
+          if (!leftText) continue;
+
+          const rowMatch = leftText.match(
+            /^([A-Z]{2,6})\s+(\d{2,5}[A-Z]?)\s+(\d{4,6})\s+([A-Z0-9]{1,10})\s+([A-Z]{1,2})\s+(.+)$/
+          );
+
+          if (rowMatch) {
+            const [, subj, crse, crn, sect, st, title] = rowMatch;
+            const titleItem = leftItems.find((it) => title.startsWith(it.str) || it.str.includes(title.slice(0, 8)));
+            if (titleItem && titleItem.x > (colSt ? colSt.x : 80)) {
+              detectedTitleLeft = Math.min(detectedTitleLeft, titleItem.x);
+            }
+
+            if (!seenCRNs.has(crn)) {
+              seenCRNs.add(crn);
+              lastCourse = {
+                subj,
+                crse,
+                code: `${subj} ${crse}`,
+                crn,
+                sect,
+                st,
+                title: title.trim()
+              };
+              courses.push(lastCourse);
+            } else {
+              lastCourse = courses.find((c) => c.crn === crn) || null;
+            }
+          } else if (lastCourse) {
+            const wrapItems = leftItems.filter((it) => it.x >= detectedTitleLeft - 12);
+            const wrapText = wrapItems.map((it) => it.str).join(' ').trim();
+            if (wrapText && !/^(SUBJ|DAYS|CAMPUS|Page \d+)/i.test(wrapText)) {
+              lastCourse.title = `${lastCourse.title} ${wrapText}`.replace(/\s+/g, ' ').trim();
+            }
+          }
+        }
+      }
+
+      const campusNames = Array.from(campuses).map((code) => CAMPUS_MAP[code] || code);
+      const campusString = campusNames.length ? campusNames.join(', ') : 'TBA';
+
+      return { blockCode, courses, campus: campusString };
+    }
+
+    // ---------------------------------------------------------
+    // PARSER 2: SWRC031 (Subject Fees by Program Report)
+    // ---------------------------------------------------------
+    function parseFeesPDF(pages) {
+      let program = '';
+      const subjects = [];
+
+      for (const pageItems of pages) {
+        const lines = groupIntoLines(pageItems);
+
+        if (!program) {
+          for (const line of lines) {
+            const progItem = line.items.find((i) => /^PROGRAM:/i.test(i.str));
+            if (progItem) {
+              const startTermItem = line.items.find((i) => /^START\s*TERM/i.test(i.str));
+              const maxX = startTermItem ? startTermItem.x - 5 : Infinity;
+              const lineStr = line.items
+                .filter((i) => i.x >= progItem.x && i.x < maxX)
+                .map((i) => i.str)
+                .join(' ');
+              program = lineStr.replace(/^PROGRAM:\s*/i, '').trim();
+              break;
+            }
+          }
+        }
+
+        const headerIdx = lines.findIndex((l) => {
+          const t = l.items.map((i) => i.str).join(' ');
+          return /\bSUBJ\b/i.test(t) && /\bSUBJ#/i.test(t) && /\bTITLE\b/i.test(t);
+        });
+        if (headerIdx === -1) continue;
+
+        const h1 = lines[headerIdx];
+        const nextLine = lines[headerIdx + 1];
+        const nextLineStr = nextLine ? nextLine.items.map((i) => i.str).join(' ') : '';
+        const h2 = nextLine && (h1.y - nextLine.y) < 20 && !/\$/.test(nextLineStr)
+          ? nextLine
+          : null;
+        const headerItems = h2 ? [...h1.items, ...h2.items] : [...h1.items];
+
+        const colNat = findWordSpan(headerItems, /\bNAT\/STATE\b/);
+        const colColl = findWordSpan(headerItems, /\bCOLL\b/);
+        const collX = colColl ? colColl.x : 380;
+
+        let detectedTitleLeft = colNat ? colNat.right + 10 : 120;
+
+        const headerAnchors = [];
+        const addAnchor = (key, span) => {
+          if (span) headerAnchors.push({ key, right: span.right });
+        };
+
+        addAnchor('ASBA', findWordSpan(headerItems, /\bASBA\b/));
+        addAnchor('APPRENTICE', findWordSpan(headerItems, /\bAPPRENTICE\b/));
+        addAnchor('S', findWordSpan(headerItems, /\bS\b(?!\w)/));
+        addAnchor('COMM T', findWordSpan(headerItems, /\bT\b/));
+        addAnchor('MATL I/E', findWordSpan(headerItems, /\bI\/E\b/));
+        addAnchor('COMM C', findWordSpan(headerItems, /\bC\b/));
+        addAnchor('COMM R', findWordSpan(headerItems, /\bR\b/));
+        addAnchor('HIGHER ED.', findWordSpan(headerItems, /\bED\.?(?=\s|$)/));
+        headerAnchors.sort((a, b) => a.right - b.right);
+
+        let lastSubject = null;
+        const startRowIdx = h2 ? headerIdx + 2 : headerIdx + 1;
+
+        for (let i = startRowIdx; i < lines.length; i++) {
+          const line = lines[i];
+          const text = line.items.map((it) => it.str).join(' ');
+          if (/^GM\s*=\s*GRADING MODE/i.test(text)) break;
+
+          const leftItems = line.items.filter((it) => it.x < collX - 4);
+          const leftText = leftItems.map((it) => it.str).join(' ').replace(/\s+/g, ' ').trim();
+
+          const rowMatch = leftText.match(
+            /^([A-Z]{2,6})\s+(\d{2,5}[A-Z]?)\s+([A-Z0-9]{5,15})\s+(.+)$/
+          );
+
+          const dollarItems = extractDollarTokens(line.items);
+
+          if (rowMatch) {
+            const [, subj, subjNum, natId, titlePart] = rowMatch;
+
+            const titleItem = leftItems.find((it) => titlePart.startsWith(it.str) || it.str.includes(titlePart.slice(0, 8)));
+            if (titleItem) {
+              detectedTitleLeft = Math.min(detectedTitleLeft, titleItem.x);
+            }
+
+            const prices = {};
+            if (dollarItems.length === 8) {
+              PROFILE_KEYS.forEach((key, idx) => {
+                prices[key] = parseFloat(dollarItems[idx].str.replace(/[$,]/g, ''));
+              });
+            } else if (headerAnchors.length > 0) {
+              for (const dItem of dollarItems) {
+                let best = headerAnchors[0];
+                let minDist = Math.abs(dItem.right - best.right);
+                for (const anchor of headerAnchors) {
+                  const dist = Math.abs(dItem.right - anchor.right);
+                  if (dist < minDist) {
+                    minDist = dist;
+                    best = anchor;
+                  }
+                }
+                prices[best.key] = parseFloat(dItem.str.replace(/[$,]/g, ''));
+              }
+            }
+
+            lastSubject = {
+              subj,
+              subjNum,
+              code: `${subj} ${subjNum}`,
+              natId,
+              title: titlePart.trim(),
+              prices
+            };
+            subjects.push(lastSubject);
+          } else if (lastSubject && dollarItems.length === 0) {
+            const natWrapItems = leftItems.filter(
+              (it) => it.x < detectedTitleLeft - 8 && /^[A-Z0-9]{1,6}$/.test(it.str)
+            );
+            if (natWrapItems.length > 0) {
+              lastSubject.natId += natWrapItems.map((it) => it.str).join('');
+            }
+
+            const titleWrapItems = leftItems.filter((it) => it.x >= detectedTitleLeft - 8);
+            const titleWrap = titleWrapItems.map((it) => it.str).join(' ').trim();
+            if (titleWrap) {
+              lastSubject.title = `${lastSubject.title} ${titleWrap}`.replace(/\s+/g, ' ').trim();
+            }
+          }
+        }
+      }
+
+      return { program, subjects };
+    }
+
+    function toSentenceCase(str) {
+      if (!str) return '';
+      const lower = str.toLowerCase();
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    }
+
+    function formatItemPrice(amount) {
+      const val = Number(amount) || 0;
+      if (Number.isInteger(val)) {
+        return `$${val.toLocaleString('en-AU')}`;
+      }
+      return `$${val.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+
+    function formatTotalPrice(amount) {
+      const val = Number(amount) || 0;
+      return `$${val.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+
+    function renderOutput() {
+      const feeMap = new Map();
+      feesData.subjects.forEach((s) => feeMap.set(s.code.toUpperCase(), s));
+
+      const matchedRows = [];
+      let totalCost = 0;
+
+      for (const course of scheduleData.courses) {
+        const feeEntry = feeMap.get(course.code.toUpperCase());
+        const title = feeEntry ? feeEntry.title : toSentenceCase(course.title);
+        const natId = feeEntry ? feeEntry.natId : '—';
+        const price = feeEntry && feeEntry.prices[selectedProfile] != null
+          ? feeEntry.prices[selectedProfile]
+          : 0;
+
+        totalCost += price;
+        matchedRows.push({
+          ...course,
+          natId,
+          title,
+          price,
+          matched: Boolean(feeEntry)
+        });
+      }
+
+      const lines = [
+        `Course: ${feesData.program || 'N/A'}`,
+        `Subject/s:`,
+        ...matchedRows.map((r) => `- ${r.title}`),
+        `CRN/s: ${matchedRows.map((r) => r.crn).join(', ')}`,
+        `Block Code: ${scheduleData.blockCode || 'N/A'}`,
+        `Cost for each CRN: ${matchedRows.map((r) => formatItemPrice(r.price)).join(', ')}`,
+        `Total cost: ${formatTotalPrice(totalCost)}`,
+        `Campus: ${scheduleData.campus}`
+      ];
+
+      outputBox.value = lines.join('\n');
+
+      thPrice.textContent = `Cost (${selectedProfile})`;
+      breakdownBody.innerHTML = matchedRows
+        .map((r) => `
+          <tr>
+            <td><strong>${escapeHtml(r.code)}</strong></td>
+            <td>${escapeHtml(r.crn)}</td>
+            <td>${escapeHtml(r.sect)}</td>
+            <td>${escapeHtml(r.st)}</td>
+            <td>${escapeHtml(r.natId)}</td>
+            <td>
+              ${escapeHtml(r.title)}
+              ${r.matched ? '' : '<span class="unmatched-tag">Not in Fee PDF ($0)</span>'}
+            </td>
+            <td class="num"><strong>${formatItemPrice(r.price)}</strong></td>
+          </tr>
+        `)
+        .join('');
+
+      breakdownSummary.textContent = `${matchedRows.length} subject(s) | Profile: ${selectedProfile} | Total: ${formatTotalPrice(totalCost)}`;
+      breakdownPanel.style.display = 'block';
+      setStatus(`Generated output for Block "${scheduleData.blockCode}" (${selectedProfile}).`);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+  </script>
+</body>
+</html>
