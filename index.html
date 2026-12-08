@@ -250,6 +250,36 @@
       font-size: 0.95rem;
     }
 
+    .output-options {
+      padding: 0.65rem 1.25rem;
+      background: #ffffff;
+      border-bottom: 1px solid var(--border-light);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .toggle-btn {
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 0.35rem 0.75rem;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .toggle-btn:hover { background: #e2e8f0; }
+
+    .toggle-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-hover);
+    }
+
     .status-text {
       font-size: 0.85rem;
       color: var(--muted);
@@ -387,6 +417,13 @@
         <span>Formatted Output (Editable &amp; Ready to Copy)</span>
         <span class="status-text" id="status-msg">Upload both PDFs to generate output.</span>
       </div>
+      <div class="output-options" id="output-options">
+        <span class="profile-label">Include in output:</span>
+        <button type="button" class="toggle-btn active" id="toggle-subjects" data-opt="includeSubjects">&#10003; Subjects</button>
+        <button type="button" class="toggle-btn active" id="toggle-crns" data-opt="includeCrns">&#10003; CRNs</button>
+        <button type="button" class="toggle-btn active" id="toggle-crn-cost" data-opt="includeCrnCost">&#10003; Cost for each CRN</button>
+        <button type="button" class="toggle-btn active" id="toggle-campus" data-opt="includeCampus">&#10003; Campus</button>
+      </div>
       <div
         id="output-box"
         contenteditable="true"
@@ -456,6 +493,13 @@
     let feesData = null;
     let selectedProfile = 'S';
 
+    const outputOptions = {
+      includeSubjects: true,
+      includeCrns: true,
+      includeCrnCost: true,
+      includeCampus: true
+    };
+
     // DOM refs
     const dropSchedule = document.getElementById('drop-schedule');
     const dropFees = document.getElementById('drop-fees');
@@ -471,6 +515,7 @@
     const detectFees = document.getElementById('detect-fees');
 
     const profilePills = document.getElementById('profile-pills');
+    const outputOptionsEl = document.getElementById('output-options');
     const generateBtn = document.getElementById('generate-btn');
     const copyBtn = document.getElementById('copy-btn');
     const resetBtn = document.getElementById('reset-btn');
@@ -548,11 +593,28 @@
       if (scheduleData && feesData) renderOutput();
     });
 
+    outputOptionsEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('.toggle-btn');
+      if (!btn) return;
+      const key = btn.dataset.opt;
+      outputOptions[key] = !outputOptions[key];
+      btn.classList.toggle('active', outputOptions[key]);
+
+      const labels = {
+        includeSubjects: 'Subjects',
+        includeCrns: 'CRNs',
+        includeCrnCost: 'Cost for each CRN',
+        includeCampus: 'Campus'
+      };
+      btn.innerHTML = outputOptions[key] ? `&#10003; ${labels[key]}` : `&#10005; ${labels[key]}`;
+
+      if (scheduleData && feesData) renderOutput();
+    });
+
     generateBtn.addEventListener('click', () => {
       if (scheduleData && feesData) renderOutput();
     });
 
-    // Copies rich HTML (preserving yellow highlight) + plain text fallback
     copyBtn.addEventListener('click', async () => {
       const plainText = outputBox.innerText.trim();
       if (!plainText) return;
@@ -570,7 +632,6 @@
           throw new Error('ClipboardItem unavailable');
         }
       } catch {
-        // Rich selection fallback (also preserves highlight on file://)
         try {
           const range = document.createRange();
           range.selectNodeContents(outputBox);
@@ -771,6 +832,17 @@
       }
     }
 
+    function isScheduleFooterLine(text) {
+      return (
+        /DAYS:\s*M\s*=\s*Monday/i.test(text) ||
+        /CAMPUS:\s*B\s*=\s*Bruce/i.test(text) ||
+        /D\s*=\s*AIE\s+Adelaide/i.test(text) ||
+        /E\s*=\s*AIE\s+Melbourne/i.test(text) ||
+        /H\s*=\s*AIE\s+Sydney/i.test(text) ||
+        /X\s*=\s*AIE\s+Canberra/i.test(text)
+      );
+    }
+
     // ---------------------------------------------------------
     // PARSER 1: SWRS002 (Block Schedules & Enrolments)
     // ---------------------------------------------------------
@@ -828,7 +900,7 @@
           const line = lines[i];
           const fullLineText = line.items.map((it) => it.str).join(' ');
 
-          if (/^DAYS:\s*M=Monday/i.test(fullLineText) || /^CAMPUS:\s*B=Bruce/i.test(fullLineText)) {
+          if (isScheduleFooterLine(fullLineText)) {
             break;
           }
           if (/Totals:/i.test(fullLineText)) continue;
@@ -885,7 +957,11 @@
           } else if (lastCourse) {
             const wrapItems = leftItems.filter((it) => it.x >= detectedTitleLeft - 12);
             const wrapText = wrapItems.map((it) => it.str).join(' ').trim();
-            if (wrapText && !/^(SUBJ|DAYS|CAMPUS|Page \d+)/i.test(wrapText)) {
+            if (
+              wrapText &&
+              !/^(SUBJ|DAYS|CAMPUS|Page \d+)/i.test(wrapText) &&
+              !isScheduleFooterLine(wrapText)
+            ) {
               lastCourse.title = `${lastCourse.title} ${wrapText}`.replace(/\s+/g, ' ').trim();
             }
           }
@@ -1078,17 +1154,33 @@
       }
 
       const htmlLines = [
-        `<div><span style="background-color: #fde047; color: #713f12; font-weight: 600; padding: 1px 5px; border-radius: 3px;">!!!Please double check the Subjects, Costs, Location listed here before sending!!!</span></div>`,
+        `<div><span style="background-color: #fde047; color: #713f12; font-weight: 600; padding: 1px 5px; border-radius: 3px;">Please double check the subjects, costs, location listed here before sending</span></div>`,
         `<div><br></div>`,
-        `<div>Course: ${escapeHtml(feesData.program || 'N/A')}</div>`,
-        `<div>Subject/s:</div>`,
-        ...matchedRows.map((r) => `<div>- ${escapeHtml(r.title)}</div>`),
-        `<div>CRN/s: ${escapeHtml(matchedRows.map((r) => r.crn).join(', '))}</div>`,
-        `<div>Block Code: ${escapeHtml(scheduleData.blockCode || 'N/A')}</div>`,
-        `<div>Cost for each CRN: ${escapeHtml(matchedRows.map((r) => formatItemPrice(r.price)).join(', '))}</div>`,
-        `<div>Total cost: ${escapeHtml(formatTotalPrice(totalCost))}</div>`,
-        `<div>Campus: ${escapeHtml(scheduleData.campus)}</div>`
+        `<div>Course: ${escapeHtml(feesData.program || 'N/A')}</div>`
       ];
+
+      if (outputOptions.includeSubjects) {
+        htmlLines.push(`<div>Subject/s:</div>`);
+        matchedRows.forEach((r) => {
+          htmlLines.push(`<div>- ${escapeHtml(r.title)}</div>`);
+        });
+      }
+
+      if (outputOptions.includeCrns) {
+        htmlLines.push(`<div>CRN/s: ${escapeHtml(matchedRows.map((r) => r.crn).join(', '))}</div>`);
+      }
+
+      htmlLines.push(`<div>Block Code: ${escapeHtml(scheduleData.blockCode || 'N/A')}</div>`);
+
+      if (outputOptions.includeCrnCost) {
+        htmlLines.push(`<div>Cost for each CRN: ${escapeHtml(matchedRows.map((r) => formatItemPrice(r.price)).join(', '))}</div>`);
+      }
+
+      htmlLines.push(`<div>Total cost: ${escapeHtml(formatTotalPrice(totalCost))}</div>`);
+
+      if (outputOptions.includeCampus) {
+        htmlLines.push(`<div>Campus: ${escapeHtml(scheduleData.campus)}</div>`);
+      }
 
       outputBox.innerHTML = htmlLines.join('');
 
